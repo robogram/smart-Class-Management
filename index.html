@@ -2562,7 +2562,22 @@
                                     {hasNormalClass && !hasYeojuIoT && (() => {
                                         const activeClass = userClasses.filter(c => !errorClasses.includes(c))[0];
                                         const activeClassName = activeClass?.name || '로보미 아바타';
-                                        const isDigitalRobotCoding = activeClassName.replace(/\s+/g, '').includes('디지털로봇코딩');
+                                        const normalizedActiveClassName = activeClassName.replace(/\s+/g, '');
+                                        const isDigitalRobotCoding = normalizedActiveClassName.includes('디지털로봇코딩');
+
+                                        // 인일여자고등학교 '파이썬으로 제어하는 로보미 아바타' 수업은 roboeval 접속 과목명에 맞춰 '로보미 아바타(고등 패턴 파이썬)'으로 표시
+                                        const isInilSchool = isSchoolMatch(user.school, '인일여자고등학교') ||
+                                                             isSchoolMatch(user.school, '인일여고') ||
+                                                             (typeof user.school === 'string' && user.school.includes('인일')) ||
+                                                             (activeClass && (
+                                                                 isSchoolMatch(activeClass.school, '인일여자고등학교') ||
+                                                                 isSchoolMatch(activeClass.school, '인일여고') ||
+                                                                 (typeof activeClass.school === 'string' && activeClass.school.includes('인일'))
+                                                             ));
+                                        const isInilPythonRobomiAvatar = isInilSchool &&
+                                                                         normalizedActiveClassName.includes('파이썬') &&
+                                                                         normalizedActiveClassName.includes('로보미') &&
+                                                                         normalizedActiveClassName.includes('아바타');
 
                                         // 잼S 계열 수업은 roboeval 접속 과목명에 맞춰 '잼S'로 표시
                                         const isJemSSubject = activeClassName.includes('잼S') || 
@@ -2573,13 +2588,15 @@
                                         // 한국 반도체 마이스터고 및 로보미 아바타 계열 수업은 roboeval 접속 과목명에 맞춰 '로보미 아바타'로 표시
                                         const isSemiconductorSchool = isSchoolMatch(user.school, '한국 반도체 마이스터고') || 
                                                                     (activeClass && isSchoolMatch(activeClass.school, '한국 반도체 마이스터고'));
-                                        const displaySubjectName = isJemSSubject 
-                                            ? '잼S'
-                                            : (isSemiconductorSchool || 
-                                               activeClassName.includes('로보미 아바타') || 
-                                               activeClassName.includes('파이썬으로 제어하는 로보미 아바타'))
-                                               ? '로보미 아바타'
-                                               : activeClassName;
+                                        const displaySubjectName = isInilPythonRobomiAvatar
+                                            ? '로보미 아바타(고등 패턴 파이썬)'
+                                            : isJemSSubject 
+                                                ? '잼S'
+                                                : (isSemiconductorSchool || 
+                                                   activeClassName.includes('로보미 아바타') || 
+                                                   activeClassName.includes('파이썬으로 제어하는 로보미 아바타'))
+                                                   ? '로보미 아바타'
+                                                   : activeClassName;
                                         return (
                                             <div className="mb-8 p-7 bg-purple-50/95 border border-purple-200 rounded-2xl shadow-sm text-purple-900 leading-relaxed break-keep font-medium relative overflow-hidden group">
                                                 <div className="absolute -right-6 -bottom-6 opacity-[0.04] text-[120px] text-purple-700 pointer-events-none select-none">
