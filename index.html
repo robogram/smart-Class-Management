@@ -3102,7 +3102,7 @@
                                 </p>
                             </div>
                             <div className="flex gap-3 w-full md:w-auto items-start">
-                                {(isFinalSubmitted || (isAdmin && instructorSubmitted)) && (
+                                {(isFinalSubmitted || (isAdmin && instructorSubmitted) || (userClass.reports || []).some(r => r.status === 'completed')) && (
                                     <button onClick={() => triggerPrint('all')} className="flex-1 md:flex-none bg-gray-800 hover:bg-black text-white px-5 py-3.5 rounded-xl font-bold shadow-lg flex items-center justify-center gap-2 transition break-keep">
                                         <i className="fas fa-print"></i> 인쇄 및 PDF
                                     </button>
@@ -3730,12 +3730,14 @@
 
         // --- [보고서 승인 관리] 관리자 전용: LMS REST API에서 직접 보고서 조회/승인 ---
         const LMS_API_URL = 'https://scko362485.mycafe24.com/bbs/report_api.php';
+        const LMS_API_KEY = 'robogram_adm_2026_k9x7m2';
 
         function PendingReportsView({ classes, updateClass, navigateTo }) {
             const [lmsReports, setLmsReports] = useState([]);
             const [isLoading, setIsLoading] = useState(true);
             const [approvingId, setApprovingId] = useState(null);
             const [expandedId, setExpandedId] = useState(null);
+            const [selectedClassMap, setSelectedClassMap] = useState({});
             const [error, setError] = useState('');
 
             // LMS API에서 pending 보고서 로드
@@ -3748,7 +3750,7 @@
                     if (data.ok) {
                         setLmsReports(data.reports || []);
                     } else {
-                        setError('보고서를 불러오는 데 실패했습니다.');
+                        setError(data.message || '보고서를 불러오는 데 실패했습니다.');
                     }
                 } catch (e) {
                     setError('LMS 서버 연결 오류: ' + e.message);
@@ -3759,30 +3761,87 @@
 
             useEffect(() => { loadReports(); }, []);
 
+            const getMatchedClasses = (report) => {
+                return (classes || []).filter(c => isSchoolMatch(c.school, report.school));
+            };
+
+            const getTargetClass = (report) => {
+                const matched = getMatchedClasses(report);
+                if (matched.length === 0) return null;
+                const pickedId = selectedClassMap[report.wr_id];
+                if (pickedId) {
+                    const picked = matched.find(c => c.id === pickedId);
+                    if (picked) return picked;
+                }
+                // 강사명 일치 수업 우선 선택
+                if (report.author) {
+                    const normAuthor = String(report.author).replace(/\s+/g, '');
+                    const byInstructor = matched.find(c => {
+                        if (!c.instructor) return false;
+                        const normInst = String(c.instructor).replace(/\s+/g, '');
+                        return normInst === normAuthor || normAuthor.includes(normInst) || normInst.includes(normAuthor);
+                    });
+                    if (byInstructor) return byInstructor;
+                }
+                return matched[0];
+            };
+
+            const getChasiNum = (report) => {
+                if (report.chasi_num && Number(report.chasi_num) > 0) return Number(report.chasi_num);
+                const m = String(report.chasi || '').match(/\d+/);
+                return m ? parseInt(m[0], 10) : 0;
+            };
+
             const handleApprove = async (report) => {
-                if (!confirm(`[${report.school}] ${report.chasi} 보고서를 승인하시겠습니까?\n승인 후 학교 선생님이 열람할 수 있습니다.`)) return;
+                const targetClass = getTargetClass(report);
+                const chasi = getChasiNum(report);
+
+                let confirmMsg = '';
+                if (!targetClass) {
+                    confirmMsg = `⚠️ [${report.school}]에 해당하는 수업이 수업관리 앱에 등록되어 있지 않습니다.\n그래도 LMS에서만 승인 처리하시겠습니까?\n(수업관리 앱 / 학교 선생님 화면에는 반영되지 않습니다)`;
+                } else if (!chasi) {
+                    confirmMsg = `⚠️ [${report.school}] 보고서의 차시 번호('${report.chasi || '미기재'}')를 인식할 수 없습니다.\n그래도 LMS에서만 승인 처리하시겠습니까?\n(수업관리 앱에는 반영되지 않습니다)`;
+                } else {
+                    confirmMsg = `[${report.school} - ${targetClass.name}] ${chasi}차시 보고서를 승인하시겠습니까?\n승인 후 학교 선생님이 열람할 수 있습니다.`;
+                }
+
+                if (!confirm(confirmMsg)) return;
                 setApprovingId(report.wr_id);
                 try {
                     // 1. LMS DB에 승인 처리
                     const res = await fetch(LMS_API_URL, {
                         method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ wr_id: report.wr_id, action: 'approve' })
+                        headers: {
+                            'Content-Type': 'application/json',
+                            'X-API-Key': LMS_API_KEY
+                        },
+                        body: JSON.stringify({
+                            wr_id: report.wr_id,
+                            action: 'approve',
+                            api_key: LMS_API_KEY
+                        })
                     });
                     const data = await res.json();
-                    if (!data.ok) throw new Error(data.message);
+                    if (!data.ok) throw new Error(data.message || 'LMS 승인 요청 실패');
 
                     // 2. Firestore classes에도 completed 상태로 동기화
-                    const chasi = parseInt(report.chasi) || 0;
-                    const matchedClass = classes.find(c =>
-                        isSchoolMatch(c.school, report.school)
-                    );
-                    if (matchedClass && chasi) {
-                        const existingReports = matchedClass.reports || [];
+                    if (targetClass && chasi) {
+                        const existingReports = targetClass.reports || [];
                         const otherReports = existingReports.filter(r => r.id !== chasi);
+
+                        // 수업 일정에서 해당 차시의 일차 라벨 조회
+                        let dateLabel = chasi + '차시';
+                        const dayLabels = [];
+                        (targetClass.schedule || []).forEach(day => {
+                            for (let i = 0; i < Number(day.sessions); i++) dayLabels.push(day.label);
+                        });
+                        if (dayLabels[chasi - 1]) {
+                            dateLabel = dayLabels[chasi - 1];
+                        }
+
                         const newReport = {
                             id: chasi,
-                            dateLabel: chasi + '차시',
+                            dateLabel: dateLabel,
                             status: 'completed',
                             content: report.content || '',
                             notes: report.notes || '',
@@ -3790,10 +3849,17 @@
                             photoData: report.photoUrl || '',
                             approvedAt: Date.now()
                         };
-                        await updateClass(matchedClass.id, { reports: [...otherReports, newReport].sort((a,b)=>a.id-b.id) });
+                        const mergedReports = [...otherReports, newReport].sort((a, b) => a.id - b.id);
+                        const updatePayload = { reports: mergedReports };
+                        if (dayLabels.length > 0 && mergedReports.filter(r => r.status === 'completed').length >= dayLabels.length) {
+                            updatePayload.isFinalSubmitted = true;
+                        }
+                        await updateClass(targetClass.id, updatePayload);
+                        alert(`✅ [${report.school} - ${targetClass.name}] ${chasi}차시 보고서가 승인 및 앱에 반영되었습니다.\n학교 선생님이 이제 열람할 수 있습니다.`);
+                    } else {
+                        alert(`⚠️ [${report.school}] 보고서가 LMS에서는 승인되었으나, 수업관리 앱 동기화 조건(등록된 학교 수업 또는 차시 번호)이 맞지 않아 앱에는 반영되지 않았습니다.`);
                     }
 
-                    alert(`✅ [${report.school}] ${report.chasi} 보고서가 승인되었습니다.\n학교 선생님이 이제 열람할 수 있습니다.`);
                     loadReports(); // 목록 갱신
                 } catch (e) {
                     alert('승인 처리 중 오류가 발생했습니다: ' + e.message);
@@ -3804,15 +3870,22 @@
             };
 
             const handleReject = async (report) => {
-                if (!confirm(`[${report.school}] ${report.chasi} 보고서를 반려하시겠습니까?`)) return;
+                if (!confirm(`[${report.school}] ${report.chasi || ''} 보고서를 반려하시겠습니까?`)) return;
                 try {
                     const res = await fetch(LMS_API_URL, {
                         method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ wr_id: report.wr_id, action: 'reject' })
+                        headers: {
+                            'Content-Type': 'application/json',
+                            'X-API-Key': LMS_API_KEY
+                        },
+                        body: JSON.stringify({
+                            wr_id: report.wr_id,
+                            action: 'reject',
+                            api_key: LMS_API_KEY
+                        })
                     });
                     const data = await res.json();
-                    if (!data.ok) throw new Error(data.message);
+                    if (!data.ok) throw new Error(data.message || '반려 요청 실패');
                     alert('반려 처리되었습니다.');
                     loadReports();
                 } catch (e) {
@@ -3829,10 +3902,10 @@
             );
 
             return (
-                <div className="fade-in">
-                    <header className="mb-8">
-                        <div className="bg-white/70 backdrop-blur-md p-6 rounded-3xl border border-white shadow-sm inline-block">
-                            <h2 className="text-3xl font-black text-gray-800 flex items-center gap-3">
+                <div className="fade-in max-w-5xl mx-auto">
+                    <header className="mb-8 flex flex-wrap items-center justify-between gap-4">
+                        <div className="bg-white/70 backdrop-blur-md p-6 rounded-3xl border border-white shadow-sm flex-1 min-w-[260px]">
+                            <h2 className="text-3xl font-black text-gray-800 flex items-center gap-3 flex-wrap">
                                 <i className="fas fa-clipboard-check text-robogram-blue"></i>
                                 보고서 승인 관리
                                 {lmsReports.length > 0 && (
@@ -3841,8 +3914,8 @@
                             </h2>
                             <p className="text-gray-600 font-bold mt-2 break-keep">LMS에서 강사가 제출한 수업보고서를 검토하고 승인합니다. 승인 시 학교 선생님이 열람할 수 있습니다.</p>
                         </div>
-                        <button onClick={loadReports} className="ml-3 px-4 py-2.5 bg-white/80 border border-white rounded-xl text-gray-600 font-bold hover:bg-white transition-all shadow-sm text-sm">
-                            <i className="fas fa-sync-alt mr-1"></i> 새로고침
+                        <button onClick={loadReports} className="px-5 py-3 bg-white/85 border border-white rounded-2xl text-gray-700 font-bold hover:bg-white transition-all shadow-sm text-sm shrink-0">
+                            <i className="fas fa-sync-alt mr-1.5"></i> 새로고침
                         </button>
                     </header>
 
@@ -3867,62 +3940,109 @@
                                 const key = report.wr_id;
                                 const isExpanded = expandedId === key;
                                 const isApproving = approvingId === key;
+                                const matchedClasses = getMatchedClasses(report);
+                                const targetClass = getTargetClass(report);
+                                const chasiNum = getChasiNum(report);
                                 return (
                                     <div key={key} className="bg-white/90 backdrop-blur-xl rounded-2xl border-2 border-amber-200 shadow-lg overflow-hidden transition-all">
-                                        {/* 헤더 영역 */}
-                                        <div className="p-6 flex flex-col md:flex-row md:items-center gap-4">
-                                            <div className="flex-1">
-                                                <div className="flex flex-wrap items-center gap-2 mb-2">
-                                                    <span className="bg-amber-100 text-amber-700 text-sm font-black px-3 py-1 rounded-full border border-amber-200">
-                                                        <i className="fas fa-clock mr-1"></i> 승인 대기중
+                                        {/* 상단 정보 영역 */}
+                                        <div className="p-6 pb-4">
+                                            <div className="flex flex-wrap items-center gap-2 mb-2.5">
+                                                <span className="bg-amber-100 text-amber-700 text-xs font-black px-3 py-1 rounded-full border border-amber-200">
+                                                    <i className="fas fa-clock mr-1"></i> 승인 대기중
+                                                </span>
+                                                <span className="bg-robogram-blue/10 text-robogram-blue text-xs font-black px-3 py-1 rounded-full">
+                                                    {report.chasi || '차시 미기재'}
+                                                </span>
+                                                {report.topic && (
+                                                    <span className="bg-slate-100 text-slate-700 text-xs font-bold px-3 py-1 rounded-full border border-slate-200">
+                                                        {report.topic}
                                                     </span>
-                                                    <span className="bg-robogram-blue/10 text-robogram-blue text-sm font-black px-3 py-1 rounded-full">
-                                                        {report.chasi}
-                                                    </span>
-                                                </div>
-                                                <h3 className="text-xl font-black text-gray-800 break-keep">
-                                                    {report.school}
-                                                </h3>
-                                                <p className="text-gray-500 font-bold text-sm mt-1">
-                                                    <i className="fas fa-user-tie mr-1"></i> 강사: {report.author || '미지정'}
-                                                    <span className="ml-3">
-                                                        <i className="far fa-clock mr-1"></i>
-                                                        {report.created ? new Date(report.created).toLocaleString('ko-KR') : ''}
-                                                    </span>
-                                                </p>
-                                            </div>
-                                            <div className="flex gap-2 shrink-0 flex-wrap">
-                                                <button
-                                                    onClick={() => setExpandedId(isExpanded ? null : key)}
-                                                    className="px-4 py-2.5 rounded-xl font-bold text-sm bg-white border border-gray-200 text-gray-600 hover:bg-gray-50 transition-all shadow-sm"
-                                                >
-                                                    <i className={`fas fa-chevron-${isExpanded ? 'up' : 'down'} mr-1`}></i>
-                                                    {isExpanded ? '접기' : '내용 확인'}
-                                                </button>
-                                                {report.viewUrl && (
-                                                    <a href={report.viewUrl} target="_blank" rel="noreferrer"
-                                                        className="px-4 py-2.5 rounded-xl font-bold text-sm bg-white border border-gray-200 text-gray-600 hover:bg-gray-50 transition-all shadow-sm flex items-center gap-1">
-                                                        <i className="fas fa-external-link-alt"></i> LMS 보기
-                                                    </a>
                                                 )}
-                                                <button
-                                                    onClick={() => handleReject(report)}
-                                                    className="px-4 py-2.5 rounded-xl font-bold text-sm bg-red-50 border border-red-200 text-red-600 hover:bg-red-100 transition-all shadow-sm"
-                                                >
-                                                    <i className="fas fa-times mr-1"></i> 반려
-                                                </button>
-                                                <button
-                                                    onClick={() => handleApprove(report)}
-                                                    disabled={isApproving}
-                                                    className="px-6 py-2.5 rounded-xl font-black text-sm bg-robogram-blue text-white hover:bg-robogram-lightBlue transition-all shadow-md disabled:opacity-60 flex items-center gap-2"
-                                                >
-                                                    {isApproving ? (
-                                                        <><i className="fas fa-spinner fa-spin"></i> 승인 중...</>
-                                                    ) : (
-                                                        <><i className="fas fa-check"></i> 승인하기</>
-                                                    )}
-                                                </button>
+                                                {!chasiNum && (
+                                                    <span className="bg-red-50 text-red-600 text-xs font-bold px-2.5 py-1 rounded-full border border-red-200">
+                                                        <i className="fas fa-exclamation-circle mr-1"></i>차시 번호 인식 불가
+                                                    </span>
+                                                )}
                                             </div>
+
+                                            <h3 className="text-xl font-black text-gray-800 break-keep">
+                                                {report.school}
+                                            </h3>
+
+                                            <p className="text-gray-500 font-bold text-sm mt-1 flex flex-wrap items-center gap-x-4 gap-y-1">
+                                                <span><i className="fas fa-user-tie mr-1"></i> 강사: {report.author || '미지정'}</span>
+                                                <span>
+                                                    <i className="far fa-clock mr-1"></i>
+                                                    {report.created ? new Date(report.created).toLocaleString('ko-KR') : ''}
+                                                </span>
+                                            </p>
+
+                                            {/* 수업관리 앱 연동 대상 표시 / 선택 */}
+                                            <div className="mt-3 pt-3 border-t border-gray-100">
+                                                {matchedClasses.length === 0 ? (
+                                                    <span className="inline-flex items-center gap-1.5 text-xs font-bold text-orange-700 bg-orange-50 border border-orange-200 px-3 py-1.5 rounded-lg">
+                                                        <i className="fas fa-unlink"></i>
+                                                        수업관리 앱 미등록 학교 — 승인 시 LMS에서만 처리됩니다
+                                                    </span>
+                                                ) : matchedClasses.length === 1 ? (
+                                                    <span className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-3 py-1.5 rounded-lg">
+                                                        <i className="fas fa-link"></i>
+                                                        앱 자동 연동: {targetClass.name} ({targetClass.instructor || '강사 미지정'})
+                                                    </span>
+                                                ) : (
+                                                    <div className="flex flex-wrap items-center gap-2">
+                                                        <span className="text-xs font-black text-indigo-700 flex items-center gap-1">
+                                                            <i className="fas fa-link"></i> 연동 수업 선택 ({matchedClasses.length}개):
+                                                        </span>
+                                                        <select
+                                                            value={targetClass ? targetClass.id : ''}
+                                                            onChange={(e) => setSelectedClassMap(prev => ({ ...prev, [report.wr_id]: e.target.value }))}
+                                                            className="text-xs font-bold text-gray-800 bg-indigo-50/70 border border-indigo-200 rounded-lg px-3 py-1.5 outline-none focus:border-robogram-blue cursor-pointer max-w-full"
+                                                        >
+                                                            {matchedClasses.map(c => (
+                                                                <option key={c.id} value={c.id}>
+                                                                    {c.name} (강사: {c.instructor || '미지정'})
+                                                                </option>
+                                                            ))}
+                                                        </select>
+                                                    </div>
+                                                )}
+                                            </div>
+                                        </div>
+
+                                        {/* 하단 액션 버튼 바 (잘림 방지: 전용 줄 + flex-wrap) */}
+                                        <div className="px-6 py-3.5 bg-slate-50/80 border-t border-gray-100 flex flex-wrap items-center justify-end gap-2">
+                                            <button
+                                                onClick={() => setExpandedId(isExpanded ? null : key)}
+                                                className="px-4 py-2 rounded-xl font-bold text-sm bg-white border border-gray-200 text-gray-700 hover:bg-gray-50 transition-all shadow-sm"
+                                            >
+                                                <i className={`fas fa-chevron-${isExpanded ? 'up' : 'down'} mr-1`}></i>
+                                                {isExpanded ? '접기' : '내용 확인'}
+                                            </button>
+                                            {report.viewUrl && (
+                                                <a href={report.viewUrl} target="_blank" rel="noreferrer"
+                                                    className="px-4 py-2 rounded-xl font-bold text-sm bg-white border border-gray-200 text-gray-700 hover:bg-gray-50 transition-all shadow-sm inline-flex items-center gap-1.5">
+                                                    <i className="fas fa-external-link-alt"></i> LMS 보기
+                                                </a>
+                                            )}
+                                            <button
+                                                onClick={() => handleReject(report)}
+                                                className="px-4 py-2 rounded-xl font-bold text-sm bg-red-50 border border-red-200 text-red-600 hover:bg-red-100 transition-all shadow-sm"
+                                            >
+                                                <i className="fas fa-times mr-1"></i> 반려
+                                            </button>
+                                            <button
+                                                onClick={() => handleApprove(report)}
+                                                disabled={isApproving}
+                                                className="px-5 py-2 rounded-xl font-black text-sm bg-robogram-blue text-white hover:bg-robogram-lightBlue transition-all shadow-md disabled:opacity-60 inline-flex items-center gap-2"
+                                            >
+                                                {isApproving ? (
+                                                    <><i className="fas fa-spinner fa-spin"></i> 승인 중...</>
+                                                ) : (
+                                                    <><i className="fas fa-check"></i> 승인하기</>
+                                                )}
+                                            </button>
                                         </div>
 
                                         {/* 내용 확인 영역 (토글) */}
