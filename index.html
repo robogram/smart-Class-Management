@@ -248,7 +248,7 @@
             const updateClass = async (classId, updatedFields) => {
                 if (!fbUser) {
                     setClasses(classes.map(c => c.id === classId ? { ...c, ...updatedFields } : c));
-                    return;
+                    return true;
                 }
                 try {
                     await updateDoc(doc(db, 'artifacts', appId, 'public', 'data', 'classes', classId), updatedFields);
@@ -276,6 +276,7 @@
                             });
                         }
                     }
+                    return true;
                 } catch (e) { 
                     const errorMsg = e.message || e.toString();
                     if (errorMsg.includes("exceeds the maximum allowed size")) {
@@ -290,7 +291,7 @@
                                     await setDoc(classDocRef, { ...targetClass, reports: cleanedReports });
                                     alert("✅ 저장 용량이 성공적으로 복구되었습니다!\n\n이제 정상적으로 저장 및 작성이 가능합니다. 각 차시별 사진을 다시 등록해 주세요.");
                                     window.location.reload();
-                                    return;
+                                    return false;
                                 }
                             } catch (err) {
                                 alert("자동 복구 실패: " + err.message);
@@ -299,6 +300,7 @@
                     }
                     alert('업데이트 실패: ' + errorMsg); 
                     console.error(e); 
+                    return false;
                 }
             };
 			// [추가] 클라우드 DB에서 수업 전체를 완전히 삭제하는 함수
@@ -313,55 +315,7 @@
                 } catch (e) { alert('수업 삭제에 실패했습니다.'); console.error(e); }
             };
 
-            // --- 🚨 [일회성 데이터 긴급 복구 마이그레이션 로직] ---
-            useEffect(() => {
-                const hasRun = localStorage.getItem('edusync_migration_yeoju_done');
-                if (hasRun === 'true') return; // [초고속 방어벽] 동기 영역에서 0ms 만에 즉시 탈출하여 무한 루프 원천 차단
-                
-                if (classes.length === 0 || !fbUser) return;
-                
-                const runEmergencyMigration = async () => {
-                    try {
-                        // 1. 잘못 적힌 여주제일고 잼S 메타버스 코딩캠프 (임상희 강사) 수업 찾기
-                        const sourceClass = classes.find(c => c.school === '여주제일고등학교' && c.name.includes('잼S'));
-                        // 2. 원래 저장되어야 할 여주제일고 로보미 아바타 AI 코딩캠프 (김나경 강사) 수업 찾기
-                        const targetClass = classes.find(c => c.school === '여주제일고등학교' && c.name.includes('로보미'));
-                        
-                        if (sourceClass && targetClass) {
-                            // 잼S(임상희)에 잘못 저장된 1, 2, 3차시 보고서 필터링
-                            const sourceReports = sourceClass.reports || [];
-                            const reportsToMove = sourceReports.filter(r => r.id === 1 || r.id === 2 || r.id === 3);
-                            
-                            if (reportsToMove.length > 0) {
-                                // 대상 수업(로보미 - 김나경)의 기존 보고서들과 병합 (1,2,3차시는 잼S에서 가져온 것으로 교체)
-                                const targetReports = targetClass.reports || [];
-                                const otherTargetReports = targetReports.filter(r => r.id !== 1 && r.id !== 2 && r.id !== 3);
-                                const newTargetReports = [...otherTargetReports, ...reportsToMove].sort((a, b) => a.id - b.id);
-                                
-                                // 원본 수업(잼S - 임상희)에서는 1, 2, 3차시 보고서 비우기
-                                const newSourceReports = sourceReports.filter(r => r.id !== 1 && r.id !== 2 && r.id !== 3);
-                                
-                                // [선제 잠금] Firestore 비동기 쓰기 전에 로컬 스토리지를 즉시 선점하여 복사 진행 중 발생하는 스냅샷 트리거 무한 루프 원천 격리
-                                localStorage.setItem('edusync_migration_yeoju_done', 'true');
-                                
-                                // Firestore 동기화
-                                await updateClass(targetClass.id, { reports: newTargetReports });
-                                await updateClass(sourceClass.id, { reports: newSourceReports });
-                                
-                                console.log("🎉 여주제일고등학교 데이터 마이그레이션 복구가 성공적으로 완료되었습니다!");
-                                alert("🚨 [시스템 긴급 복구 안내]\n\n여주제일고등학교 데이터 오발송 건(임상희 강사 -> 김나경 강사 보고서)의 데이터 마이그레이션 및 동기화 처리가 안전하게 완료되었습니다.");
-                            } else {
-                                // 이동할 데이터가 이미 처리되어 없는 경우도 차단막 잠금
-                                localStorage.setItem('edusync_migration_yeoju_done', 'true');
-                            }
-                        }
-                    } catch (err) {
-                        console.error("데이터 긴급 마이그레이션 실패:", err);
-                    }
-                };
-                
-                runEmergencyMigration();
-            }, [classes, fbUser]);
+            // 여주제일고등학교 일회성 데이터 마이그레이션은 완료되어 제거됨 (잼S 1~3차시 보고서 덮어쓰기/삭제 방지)
 
             const handleLogin = async (formData) => {
                 if (formData.role === 'admin') {
@@ -966,7 +920,8 @@
             const isYeojuIoT = (currentClassName.includes('iot') || currentClassName.includes('디바이스')) && 
                                !currentClassName.includes('잼s') && 
                                !currentClassName.includes('jem') && 
-                               !currentClassName.includes('로봇코딩');
+                               !currentClassName.includes('로봇코딩') && 
+                               !currentClassName.includes('자율주행');
             const isCurrentClassYeojuIoT = isYeojuSchoolUser && (currentClass ? isYeojuIoT : false);
 
             const isExempt = isCurrentClassWolmunExempt || isCurrentClassYeongjongExempt || isCurrentClassSonghyeonExempt || isCurrentClassPohangExempt || isCurrentClassJinnamExempt || isCurrentClassHapcheonExempt || isCurrentClassMiwonExempt || isCurrentClassCheongyangExempt || isCurrentClassGyeonghyeExempt;
@@ -1909,29 +1864,46 @@
                                             </div>
                                             차시별 보고서 검토 및 승인
                                         </h3>
-                                        <div className="flex flex-col md:flex-row items-start md:items-center justify-between bg-white/60 p-6 rounded-2xl border border-white shadow-sm gap-4">
-                                            <div>
-                                                <div className="flex items-center gap-3 mb-2">
-                                                    <h4 className="font-bold text-gray-800 text-lg">진행 상태:</h4>
-                                                    {!activeClass.instructorSubmitted ? (
-                                                        <span className="bg-gray-100 text-gray-600 px-3 py-1 rounded-lg text-sm font-bold border border-gray-200">강사 작성 중</span>
-                                                    ) : !activeClass.isFinalSubmitted ? (
-                                                        <span className="bg-amber-100 text-amber-700 px-3 py-1 rounded-lg text-sm font-bold border border-amber-200">제출 완료 (검토 대기중)</span>
-                                                    ) : (
-                                                        <span className="bg-green-100 text-green-700 px-3 py-1 rounded-lg text-sm font-bold border border-green-200">최종 승인 및 배포 완료</span>
-                                                    )}
+                                        {(() => {
+                                            const completedIds = new Set((activeClass.reports || []).filter(r => r.status === 'completed').map(r => Number(r.id)));
+                                            const missingSessionIds = [];
+                                            for (let i = 1; i <= activeClassTotalSessions; i++) {
+                                                if (!completedIds.has(i)) missingSessionIds.push(i);
+                                            }
+                                            return (
+                                                <div className="flex flex-col md:flex-row items-start md:items-center justify-between bg-white/60 p-6 rounded-2xl border border-white shadow-sm gap-4">
+                                                    <div>
+                                                        <div className="flex flex-wrap items-center gap-2.5 mb-2">
+                                                            <h4 className="font-bold text-gray-800 text-lg">진행 상태:</h4>
+                                                            {!activeClass.instructorSubmitted ? (
+                                                                <span className="bg-gray-100 text-gray-600 px-3 py-1 rounded-lg text-sm font-bold border border-gray-200">강사 작성 중</span>
+                                                            ) : !activeClass.isFinalSubmitted ? (
+                                                                <span className="bg-amber-100 text-amber-700 px-3 py-1 rounded-lg text-sm font-bold border border-amber-200">제출 완료 (검토 대기중)</span>
+                                                            ) : (
+                                                                <span className="bg-green-100 text-green-700 px-3 py-1 rounded-lg text-sm font-bold border border-green-200">최종 승인 및 배포 완료</span>
+                                                            )}
+                                                            {activeClassTotalSessions > 0 && (
+                                                                <span className={`px-3 py-1 rounded-lg text-xs font-black border ${missingSessionIds.length > 0 ? 'bg-red-50 text-red-700 border-red-200' : 'bg-blue-50 text-robogram-blue border-blue-200'}`}>
+                                                                    작성 현황: {completedIds.size} / {activeClassTotalSessions}차시
+                                                                    {missingSessionIds.length > 0 && ` (미작성: ${missingSessionIds.map(n => `${n}차시`).join(', ')})`}
+                                                                </span>
+                                                            )}
+                                                        </div>
+                                                        <p className="text-sm text-gray-600 font-medium break-keep">
+                                                            {missingSessionIds.length > 0
+                                                                ? '미작성된 차시가 있습니다. [보고서 검토 및 직접 작성]을 눌러 배포 승인 상태에서도 관리자가 직접 빈 차시를 작성·보완할 수 있습니다.'
+                                                                : '강사가 작성한 수업 보고서를 상세히 확인하고, 필요한 내용을 직접 수정보완하여 학교 담당 선생님에게 최종 배포할 수 있습니다.'}
+                                                        </p>
+                                                    </div>
+                                                    <button 
+                                                        onClick={() => navigateTo('report_list', activeClass.id)}
+                                                        className="w-full md:w-auto px-6 py-3.5 bg-indigo-600 hover:bg-indigo-700 active:bg-indigo-800 text-white font-black rounded-xl shadow-lg transition-all shrink-0 flex items-center justify-center gap-2"
+                                                    >
+                                                        {missingSessionIds.length > 0 ? '보고서 검토 및 직접 작성' : '보고서 상세 검토하기'} <i className="fas fa-arrow-right"></i>
+                                                    </button>
                                                 </div>
-                                                <p className="text-sm text-gray-600 font-medium break-keep">
-                                                    강사가 작성한 수업 보고서를 상세히 확인하고, 필요한 내용을 직접 수정보완하여 학교 담당 선생님에게 최종 배포할 수 있습니다.
-                                                </p>
-                                            </div>
-                                            <button 
-                                                onClick={() => navigateTo('report_list', activeClass.id)}
-                                                className="w-full md:w-auto px-6 py-3.5 bg-indigo-600 hover:bg-indigo-700 active:bg-indigo-800 text-white font-black rounded-xl shadow-lg transition-all shrink-0 flex items-center justify-center gap-2"
-                                            >
-                                                보고서 상세 검토하기 <i className="fas fa-arrow-right"></i>
-                                            </button>
-                                        </div>
+                                            );
+                                        })()}
                                     </div>
                                 </div>
                             ) : (
@@ -2179,7 +2151,12 @@
                 return name.includes('잼s') || name.includes('jem');
             });
 
-            const hasYeojuIoT = !isCurrentClassJemS && (
+            const isCurrentClassDigitalRobotCoding = userClasses.some(c => {
+                const name = (c.name || '').toLowerCase().replace(/\s+/g, '');
+                return name.includes('디지털로봇코딩') || name.includes('로봇코딩') || name.includes('자율주행');
+            });
+
+            const hasYeojuIoT = !isCurrentClassJemS && !isCurrentClassDigitalRobotCoding && (
                 userClasses.some(isYeojuIoTClass) || 
                 (isYeojuSchoolUser && userClasses.some(isYeojuIoTClass))
             );
@@ -2741,7 +2718,16 @@
                                         const activeClass = userClasses.filter(c => !errorClasses.includes(c))[0];
                                         const activeClassName = activeClass?.name || '로보미 아바타';
                                         const normalizedActiveClassName = activeClassName.replace(/\s+/g, '');
-                                        const isDigitalRobotCoding = normalizedActiveClassName.includes('디지털로봇코딩');
+                                        const isYeojuDigitalRobotCoding = (isYeojuSchoolUser || (activeClass && (
+                                                                              isSchoolMatch(activeClass.school, '여주제일고등학교') ||
+                                                                              isSchoolMatch(activeClass.school, '여주제일고') ||
+                                                                              (typeof activeClass.school === 'string' && activeClass.school.includes('여주제일'))
+                                                                          ))) && (
+                                                                              normalizedActiveClassName.includes('디지털로봇코딩') ||
+                                                                              normalizedActiveClassName.includes('로봇코딩') ||
+                                                                              normalizedActiveClassName.includes('자율주행')
+                                                                          );
+                                        const isDigitalRobotCoding = normalizedActiveClassName.includes('디지털로봇코딩') || isYeojuDigitalRobotCoding;
 
                                         // 인일여자고등학교 '파이썬으로 제어하는 로보미 아바타' 수업은 roboeval 접속 과목명에 맞춰 '로보미 아바타(고등 패턴 파이썬)'으로 표시
                                         const isInilSchool = isSchoolMatch(user.school, '인일여자고등학교') ||
@@ -3110,9 +3096,18 @@
 
             const displaySessions = Array.from({ length: totalSessions }, (_, i) => {
                 const sessionId = i + 1;
-                const existingReport = (userClass.reports || []).find(r => r.id === sessionId);
+                const existingReport = (userClass.reports || []).find(r => Number(r.id) === sessionId);
                 return existingReport || { id: sessionId, dateLabel: sessionDayMapping[i] || '-', status: 'pending', content: '', notes: '', photoUploaded: false, photoData: null };
             });
+
+            const missingSessions = displaySessions.filter(s => s.status !== 'completed');
+
+            const onAdminRevokeApproval = async () => {
+                if (confirm('최종 배포 승인을 해제하고 검토 대기 상태로 되돌리시겠습니까?\n(다시 승인하기 전까지 학교 선생님 대시보드에서는 검토 중 상태로 표시됩니다.)')) {
+                    const ok = await updateClass(userClass.id, { isFinalSubmitted: false });
+                    if (ok) alert('배포 승인이 해제되었습니다. 누락된 차시를 작성한 뒤 다시 최종 승인할 수 있습니다.');
+                }
+            };
 
             // [추가 3] 스마트 인쇄 트리거 함수
             const triggerPrint = (target) => {
@@ -3243,9 +3238,52 @@
                             </div>
                         )}
                         {isFinalSubmitted && (
-                            <div className="bg-green-50/90 backdrop-blur-md border-l-4 border-green-500 p-5 rounded-r-2xl text-green-800 mb-8 shadow-sm flex items-start gap-4">
-                                <i className="fas fa-check-circle mt-1 text-[24px] text-green-600"></i>
-                                <div><h4 className="text-lg font-black break-keep text-green-900">최종 승인 및 배포 완료</h4><p className="text-base font-medium mt-1 break-keep">보고서가 최종 승인되어 학교 담당 선생님의 대시보드에 정상적으로 열람되고 있습니다.</p></div>
+                            <div className="bg-green-50/90 backdrop-blur-md border-l-4 border-green-500 p-5 rounded-r-2xl text-green-800 mb-6 shadow-sm flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
+                                <div className="flex items-start gap-4">
+                                    <i className="fas fa-check-circle mt-1 text-[24px] text-green-600"></i>
+                                    <div>
+                                        <h4 className="text-lg font-black break-keep text-green-900">최종 승인 및 배포 완료</h4>
+                                        <p className="text-base font-medium mt-1 break-keep">
+                                            {isAdmin
+                                                ? '보고서가 최종 승인되어 학교 담당 선생님 대시보드에 열람 중입니다. 관리자는 승인 완료 상태에서도 미작성 차시를 직접 작성하거나 기존 차시를 수정보완할 수 있습니다.'
+                                                : '보고서가 최종 승인되어 학교 담당 선생님의 대시보드에 정상적으로 열람되고 있습니다.'}
+                                        </p>
+                                    </div>
+                                </div>
+                                {isAdmin && (
+                                    <button
+                                        onClick={onAdminRevokeApproval}
+                                        className="w-full md:w-auto px-4 py-2.5 bg-white hover:bg-amber-50 text-amber-800 border border-amber-300 font-bold rounded-xl transition-all shadow-sm flex items-center justify-center gap-2 shrink-0 text-sm break-keep"
+                                    >
+                                        <i className="fas fa-undo"></i> 배포 승인 해제
+                                    </button>
+                                )}
+                            </div>
+                        )}
+                        {isAdmin && missingSessions.length > 0 && (
+                            <div className="bg-amber-50/95 backdrop-blur-md border-l-4 border-amber-500 p-5 rounded-r-2xl text-amber-900 mb-8 shadow-sm">
+                                <div className="flex items-start gap-4">
+                                    <i className="fas fa-exclamation-triangle mt-1 text-[22px] text-amber-600"></i>
+                                    <div className="flex-1">
+                                        <h4 className="text-lg font-black break-keep text-amber-950">
+                                            미작성 차시 안내 ({missingSessions.map(s => `${s.id}차시`).join(', ')})
+                                        </h4>
+                                        <p className="text-sm font-bold mt-1 break-keep text-amber-900">
+                                            아래 버튼을 클릭하면 관리자가 누락된 차시 보고서를 직접 작성해 채워넣을 수 있으며, 저장 즉시 실시간으로 반영됩니다.
+                                        </p>
+                                        <div className="flex flex-wrap gap-2 mt-3">
+                                            {missingSessions.map(s => (
+                                                <button
+                                                    key={s.id}
+                                                    onClick={() => navigateTo('report_edit', userClass.id, s.id)}
+                                                    className="px-4 py-2 bg-amber-600 hover:bg-amber-700 active:bg-amber-800 text-white text-sm font-black rounded-xl shadow-sm transition-all flex items-center gap-1.5"
+                                                >
+                                                    <i className="fas fa-pen text-xs"></i> {s.id}차시 바로 작성하기
+                                                </button>
+                                            ))}
+                                        </div>
+                                    </div>
+                                </div>
                             </div>
                         )}
 
@@ -3276,8 +3314,10 @@
                                         
                                         {/* [수정 2] 기존에 비활성화(disabled) 되었던 버튼을 팝업 여는 버튼으로 교체 */}
                                         {(isAdmin || (isInstructor && !instructorSubmitted)) ? (
-                                            <button onClick={() => navigateTo('report_edit', userClass.id, session.id)} className={`w-full py-3.5 rounded-xl font-bold text-base transition-all break-keep shadow-sm mt-auto ${session.status === 'pending' ? 'bg-white text-gray-700 hover:bg-gray-50 border border-gray-200' : 'bg-blue-50 text-robogram-blue hover:bg-blue-100 border border-blue-200'}`}>
-                                                {session.status === 'completed' ? (isAdmin ? '보고서 직접 수정보완' : '보고서 수정보완') : '보고서 작성하기'}
+                                            <button onClick={() => navigateTo('report_edit', userClass.id, session.id)} className={`w-full py-3.5 rounded-xl font-bold text-base transition-all break-keep shadow-sm mt-auto flex items-center justify-center gap-2 ${session.status === 'pending' ? (isAdmin ? 'bg-amber-600 text-white hover:bg-amber-700 border border-amber-600' : 'bg-white text-gray-700 hover:bg-gray-50 border border-gray-200') : 'bg-blue-50 text-robogram-blue hover:bg-blue-100 border border-blue-200'}`}>
+                                                {session.status === 'completed'
+                                                    ? (isAdmin ? '보고서 직접 수정보완' : '보고서 수정보완')
+                                                    : (isAdmin ? <><i className="fas fa-pen"></i> 관리자 직접 보고서 작성</> : '보고서 작성하기')}
                                             </button>
                                         ) : (
                                             <button 
@@ -3455,19 +3495,20 @@
                   );
             
             let sessionDayMapping = [];
-            (userClass.schedule || []).forEach(day => {
+            ((userClass && userClass.schedule) || []).forEach(day => {
                 for(let i=0; i<Number(day.sessions); i++) sessionDayMapping.push(day.label);
             });
 
-            const existingReport = (userClass.reports || []).find(r => r.id === sessionId);
-            const defaultData = existingReport || { id: sessionId, dateLabel: sessionDayMapping[sessionId - 1] || '-', status: 'pending', content: '', notes: '', photoUploaded: false, photoData: null };
+            const numericSessionId = Number(sessionId);
+            const existingReport = ((userClass && userClass.reports) || []).find(r => Number(r.id) === numericSessionId);
+            const defaultData = existingReport || { id: numericSessionId, dateLabel: sessionDayMapping[numericSessionId - 1] || '-', status: 'pending', content: '', notes: '', photoUploaded: false, photoData: null };
 
             const [formData, setFormData] = useState(defaultData);
             const [photoPreview, setPhotoPreview] = useState(formData.photoData || null);
 
             // [추가] 임시 저장 상태 및 키
             const [isAutoSaving, setIsAutoSaving] = useState(false);
-            const saveKey = `edusync_autosave_${userClass.id}_session_${sessionId}`;
+            const saveKey = `edusync_autosave_${userClass ? userClass.id : 'unknown'}_session_${numericSessionId}`;
 
             // [추가] 1. 컴포넌트 마운트 시 임시 저장 복구 검사
             useEffect(() => {
@@ -3551,38 +3592,57 @@
             };
 
             const handleSave = async () => {
+                if (!userClass) {
+                    alert('해당 수업 정보를 찾을 수 없습니다.');
+                    return;
+                }
+                if (!formData.content || !formData.content.trim()) {
+                    alert('주요 수업 내용을 입력해 주세요.');
+                    return;
+                }
                 try {
-                    const otherReports = (userClass.reports || []).filter(r => r.id !== sessionId);
-                    const newReport = { ...formData, status: 'completed' };
+                    const otherReports = (userClass.reports || []).filter(r => Number(r.id) !== numericSessionId);
+                    const newReport = {
+                        ...formData,
+                        id: numericSessionId,
+                        dateLabel: formData.dateLabel || sessionDayMapping[numericSessionId - 1] || '-',
+                        status: 'completed'
+                    };
+                    const mergedReports = [...otherReports, newReport].sort((a, b) => Number(a.id) - Number(b.id));
                     
                     // 1. Firestore 클라우드 저장 (Base64 데이터가 350px로 초고압축되어 저장되므로 한도를 넘지 않음)
-                    await updateClass(userClass.id, { reports: [...otherReports, newReport] });
+                    const saved = await updateClass(userClass.id, { reports: mergedReports });
+                    if (!saved) return;
                     
-                    // 2. LMS 서버(Cafe24) 실시간 동기화 전송
-                    let subjectType = "잼S";
-                    if (userClass.name && userClass.name.includes("로보미")) {
-                        subjectType = "로보미";
+                    // 2. LMS 서버(Cafe24) 실시간 동기화 전송 (외부 서버 통신 오류가 발생해도 Firestore 저장은 유지)
+                    try {
+                        let subjectType = "잼S";
+                        if (userClass.name && userClass.name.includes("로보미")) {
+                            subjectType = "로보미";
+                        }
+                        
+                        await fetch("https://scko362485.mycafe24.com/sync_to_lms.php", {
+                            method: "POST",
+                            headers: {
+                                "Content-Type": "application/json"
+                            },
+                            body: JSON.stringify({
+                                school: userClass.school,
+                                subject: subjectType,
+                                chasi: numericSessionId,
+                                content: formData.content,
+                                notes: formData.notes,
+                                photoData: formData.photoData,
+                                instructorEmail: userClass.instructorEmail
+                            })
+                        });
+                    } catch (lmsErr) {
+                        console.warn("LMS 외부 서버 동기화 건너뜀 (Firestore 저장은 정상 완료):", lmsErr);
                     }
                     
-                    await fetch("https://scko362485.mycafe24.com/sync_to_lms.php", {
-                        method: "POST",
-                        headers: {
-                            "Content-Type": "application/json"
-                        },
-                        body: JSON.stringify({
-                            school: userClass.school,
-                            subject: subjectType,
-                            chasi: sessionId,
-                            content: formData.content,
-                            notes: formData.notes,
-                            photoData: formData.photoData,
-                            instructorEmail: userClass.instructorEmail
-                        })
-                    });
-                    
                     localStorage.removeItem(saveKey);
-                    alert('수업보고서가 안전하게 클라우드 DB에 동기화 저장되었습니다.');
-                    navigateTo('report_list', adminClassId);
+                    alert(`${numericSessionId}차시 수업보고서가 안전하게 클라우드 DB에 저장되었습니다.`);
+                    navigateTo('report_list', isAdmin ? userClass.id : adminClassId);
                     
                 } catch (err) {
                     console.error("저장 최종 오류:", err);
@@ -3591,12 +3651,14 @@
             };
 
             const handleDelete = async () => {
+                if (!userClass) return;
                 if(window.confirm('테스트로 작성한 내용이나 사진을 모두 삭제하고 처음 상태로 초기화하시겠습니까?')) {
-                    const otherReports = (userClass.reports || []).filter(r => r.id !== sessionId);
-                    await updateClass(userClass.id, { reports: otherReports });
+                    const otherReports = (userClass.reports || []).filter(r => Number(r.id) !== numericSessionId);
+                    const saved = await updateClass(userClass.id, { reports: otherReports });
+                    if (!saved) return;
                     localStorage.removeItem(saveKey);
                     alert('보고서 내용이 초기화되었습니다.');
-                    navigateTo('report_list', adminClassId);
+                    navigateTo('report_list', isAdmin ? userClass.id : adminClassId);
                 }
             };
 
@@ -3640,12 +3702,19 @@
                 reader.readAsDataURL(file);
             };
 
+            if (!userClass) return (
+                <div className="text-center py-24 fade-in bg-white/85 backdrop-blur-xl rounded-[2rem] shadow-xl border border-white/60 relative z-10">
+                    <h2 className="text-2xl font-black text-gray-800 break-keep">해당 수업 정보를 찾을 수 없습니다.</h2>
+                    <button onClick={() => navigateTo(isAdmin ? 'admin' : 'dashboard')} className="mt-8 bg-white hover:bg-gray-50 border border-gray-200 text-gray-700 px-6 py-3 rounded-xl font-bold transition shadow-sm break-keep"><i className="fas fa-arrow-left mr-2"></i>이전 화면으로 돌아가기</button>
+                </div>
+            );
+
             return (
                 <div className="max-w-4xl mx-auto fade-in relative z-10">
                     <div className="bg-white/90 backdrop-blur-xl rounded-[2rem] border border-white/60 shadow-2xl overflow-hidden">
                         <div className="bg-gradient-to-r from-robogram-blue to-indigo-700 p-8 text-white flex justify-between items-center">
                             <div>
-                                <h2 className="text-3xl font-black break-keep mb-2">{formData.id}차시 수업보고서 {isAdmin ? '검토 및 직접 수정' : '작성'}</h2>
+                                <h2 className="text-3xl font-black break-keep mb-2">{formData.id}차시 수업보고서 {isAdmin ? (existingReport ? '검토 및 직접 수정' : '관리자 직접 작성') : '작성'}</h2>
                                 <p className="text-blue-100 font-medium opacity-90 break-keep flex items-center gap-2"><i className="far fa-calendar-alt"></i> {formData.dateLabel} 배정된 수업 내역</p>
                             </div>
                             <div className="flex flex-col items-end gap-2 text-right">
