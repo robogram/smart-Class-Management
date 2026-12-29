@@ -913,6 +913,18 @@
                                           (typeof user.school === 'string' && (user.school.includes('경혜여자중') || user.school.includes('경혜여중')));
             const isCurrentClassGyeonghyeExempt = user.role === 'teacher' && isGyeonghyeSchoolUser;
 
+            // 전주신흥고 2학년('파이썬으로 제어하는 로보미 아바타-2학년'): 수업시간 심화문제 진행으로 시간 부족하여 성취도 평가 미실시
+            const isJeonjuShinheungSchoolUser = isSchoolMatch(user.school, '전주신흥고등학교') || 
+                                                isSchoolMatch(user.school, '전주신흥고') || 
+                                                (typeof user.school === 'string' && user.school.includes('전주신흥'));
+            const isJeonjuShinheungPythonGrade2 = currentClassName.includes('파이썬') && 
+                                                  currentClassName.includes('로보미') && 
+                                                  currentClassName.includes('아바타') && 
+                                                  (currentClassName.includes('2학년') || currentClassName.endsWith('-2'));
+            const isCurrentClassJeonjuShinheungGrade2Exempt = user.role === 'teacher' && isJeonjuShinheungSchoolUser && (
+                currentClass ? isJeonjuShinheungPythonGrade2 : false
+            );
+
             // 여주제일고등학교: 2026년 성창경 강사가 진행한 'AI IOT 디바이스' 코딩캠프 전용 회차별 학생 평가자료 적용
             const isYeojuSchoolUser = isSchoolMatch(user.school, '여주제일고등학교') || 
                                       isSchoolMatch(user.school, '여주제일고') || 
@@ -924,7 +936,7 @@
                                !currentClassName.includes('자율주행');
             const isCurrentClassYeojuIoT = isYeojuSchoolUser && (currentClass ? isYeojuIoT : false);
 
-            const isExempt = isCurrentClassWolmunExempt || isCurrentClassYeongjongExempt || isCurrentClassSonghyeonExempt || isCurrentClassPohangExempt || isCurrentClassJinnamExempt || isCurrentClassHapcheonExempt || isCurrentClassMiwonExempt || isCurrentClassCheongyangExempt || isCurrentClassGyeonghyeExempt;
+            const isExempt = isCurrentClassWolmunExempt || isCurrentClassYeongjongExempt || isCurrentClassSonghyeonExempt || isCurrentClassPohangExempt || isCurrentClassJinnamExempt || isCurrentClassHapcheonExempt || isCurrentClassMiwonExempt || isCurrentClassCheongyangExempt || isCurrentClassGyeonghyeExempt || isCurrentClassJeonjuShinheungGrade2Exempt;
 
             const banners = [
                 { id: 'plan', title: '수업운영 계획서', dbTypes: ['수업운영 계획서'], desc: '해당 학기의 전반적인 수업 운영 계획입니다.', iconImg: 'JEM S Video EN_.png', color: 'bg-white/85 border-white/60', textColor: 'text-robogram-blue', roles: ['teacher', 'instructor'] },
@@ -961,12 +973,14 @@
                                                     ? '청양초등학교는 청양청소년재단의 요청으로 디지털 로봇코딩 수업성취도 평가를 진행하지 않아 보고서가 존재하지 않습니다.'
                                                     : isCurrentClassGyeonghyeExempt
                                                         ? '경혜여자중학교는 학교측 요청으로 수업성취도 평가를 진행하지 않아 보고서가 존재하지 않습니다.'
-                                                        : '학생들의 학업 성취도 평가 결과입니다.', 
+                                                        : isCurrentClassJeonjuShinheungGrade2Exempt
+                                                            ? '전주신흥고등학교 2학년(파이썬으로 제어하는 로보미 아바타-2학년)은 수업시간에 심화문제 진행으로 시간이 부족하여 성취도 평가를 진행하지 못하였습니다.'
+                                                            : '학생들의 학업 성취도 평가 결과입니다.', 
                     icon: <i className="fas fa-users text-[24px]"></i>, 
                     color: 'bg-white/85 border-white/60', 
                     textColor: 'text-purple-600', 
                     roles: ['teacher', 'instructor'],
-                    badge: isCurrentClassYeojuIoT ? '회차별 학생평가자료' : (isExempt ? (isCurrentClassHapcheonExempt ? '수업시간 부족 미실시' : isCurrentClassMiwonExempt ? '가평군설악청소년문화의집 요청 미실시' : isCurrentClassCheongyangExempt ? '청양청소년재단 요청 미실시' : '학교측 요청 미실시') : null)
+                    badge: isCurrentClassYeojuIoT ? '회차별 학생평가자료' : (isExempt ? ((isCurrentClassHapcheonExempt || isCurrentClassJeonjuShinheungGrade2Exempt) ? '수업시간 부족 미실시' : isCurrentClassMiwonExempt ? '가평군설악청소년문화의집 요청 미실시' : isCurrentClassCheongyangExempt ? '청양청소년재단 요청 미실시' : '학교측 요청 미실시') : null)
                 }
             ];
 
@@ -1672,6 +1686,15 @@
                                                                             </span>
                                                                         );
                                                                     }
+                                                                    const isJeonjuShinheungGrade2Class = (isSchoolMatch(c.school, '전주신흥고등학교') || isSchoolMatch(c.school, '전주신흥고') || (typeof c.school === 'string' && c.school.includes('전주신흥'))) &&
+                                                                                                         cName.includes('파이썬') && cName.includes('로보미') && cName.includes('아바타') && (cName.includes('2학년') || cName.endsWith('-2'));
+                                                                    if (isJeonjuShinheungGrade2Class) {
+                                                                        return (
+                                                                            <span className="text-[10px] px-2 py-0.5 rounded-md font-bold border transition bg-amber-50 text-amber-700 border-amber-200" title="전주신흥고등학교 2학년: 수업시간 심화문제 진행으로 시간 부족하여 성취도 평가 미실시">
+                                                                                성취도(미실시)
+                                                                            </span>
+                                                                        );
+                                                                    }
                                                                     return (
                                                                         <span className={`text-[10px] px-2 py-0.5 rounded-md font-bold border transition ${hasAchievement ? 'bg-green-50 text-green-700 border-green-200' : 'bg-red-50 text-red-500 border-red-200'}`}>
                                                                             성취도
@@ -2086,6 +2109,21 @@
                 return schoolMatch;
             });
 
+            const isJeonjuShinheungSchoolUser = isSchoolMatch(user.school, '전주신흥고등학교') || 
+                                                isSchoolMatch(user.school, '전주신흥고') || 
+                                                (typeof user.school === 'string' && user.school.includes('전주신흥'));
+
+            // 전주신흥고등학교 2학년('파이썬으로 제어하는 로보미 아바타-2학년'): 수업시간 심화문제 진행으로 시간 부족하여 성취도 평가 미실시
+            const jeonjuShinheungGrade2ExemptClasses = userClasses.filter(c => {
+                const schoolMatch = isSchoolMatch(c.school, '전주신흥고등학교') || 
+                                    isSchoolMatch(c.school, '전주신흥고') || 
+                                    (typeof c.school === 'string' && c.school.includes('전주신흥')) || 
+                                    isJeonjuShinheungSchoolUser;
+                if (!schoolMatch) return false;
+                const name = (c.name || '').toLowerCase().replace(/\s+/g, '');
+                return name.includes('파이썬') && name.includes('로보미') && name.includes('아바타') && (name.includes('2학년') || name.endsWith('-2'));
+            });
+
             const hasWolmunExempt = user.role === 'teacher' ? (isWolmunSchoolUser && (wolmunExemptClasses.length > 0 || userClasses.length === 0)) : wolmunExemptClasses.length > 0;
             // 인천영종고는 현재 선택된/조회 중인 수업이 '로보미 아바타' 미실시 수업일 때만 true! (잼S 선택 시 false)
             const hasYeongjongExempt = yeongjongExemptClasses.length > 0;
@@ -2107,11 +2145,13 @@
                 : cheongyangExemptClasses.length > 0;
             // 경혜여자중학교는 학교측 요청으로 전 수업 성취도 평가 미실시
             const hasGyeonghyeExempt = user.role === 'teacher' ? (isGyeonghyeSchoolUser && (gyeonghyeExemptClasses.length > 0 || userClasses.length === 0)) : gyeonghyeExemptClasses.length > 0;
-            const hasExemptClass = hasWolmunExempt || hasYeongjongExempt || hasSonghyeonExempt || hasPohangExempt || hasJinnamExempt || hasHapcheonExempt || hasMiwonExempt || hasCheongyangExempt || hasGyeonghyeExempt;
+            // 전주신흥고 2학년('파이썬으로 제어하는 로보미 아바타-2학년')은 심화문제 진행으로 인한 시간 부족으로 성취도 평가 미실시
+            const hasJeonjuShinheungGrade2Exempt = jeonjuShinheungGrade2ExemptClasses.length > 0;
+            const hasExemptClass = hasWolmunExempt || hasYeongjongExempt || hasSonghyeonExempt || hasPohangExempt || hasJinnamExempt || hasHapcheonExempt || hasMiwonExempt || hasCheongyangExempt || hasGyeonghyeExempt || hasJeonjuShinheungGrade2Exempt;
 
             const hasErrorClass = errorClasses.length > 0;
             
-            // 미실시 대상(오류, 화성월문초, 인천영종고 로보미아바타, 송현고 IoT, 포항고 IoT, 진남초 로보미앱, 합천초 로보미앱, 미원초 잼S, 청양초 디지털 로봇코딩, 경혜여자중학교)을 제외하고 정상적인 성취도 평가 대상 수업이 있는지 확인
+            // 미실시 대상(오류, 화성월문초, 인천영종고 로보미아바타, 송현고 IoT, 포항고 IoT, 진남초 로보미앱, 합천초 로보미앱, 미원초 잼S, 청양초 디지털 로봇코딩, 경혜여자중학교, 전주신흥고 2학년)을 제외하고 정상적인 성취도 평가 대상 수업이 있는지 확인
             const excludedIds = new Set([
                 ...errorClasses.map(c => c.id),
                 ...wolmunExemptClasses.map(c => c.id),
@@ -2122,7 +2162,8 @@
                 ...hapcheonExemptClasses.map(c => c.id),
                 ...miwonExemptClasses.map(c => c.id),
                 ...cheongyangExemptClasses.map(c => c.id),
-                ...gyeonghyeExemptClasses.map(c => c.id)
+                ...gyeonghyeExemptClasses.map(c => c.id),
+                ...jeonjuShinheungGrade2ExemptClasses.map(c => c.id)
             ]);
             const normalClasses = userClasses.filter(c => !excludedIds.has(c.id));
             const hasNormalClass = user.role !== 'teacher' || (normalClasses.length > 0 && !hasWolmunExempt && !hasMiwonExempt && !hasGyeonghyeExempt);
@@ -2205,7 +2246,7 @@
                                         <h2 className="text-3xl font-black text-gray-800 leading-tight break-keep">{doc.title}</h2>
                                         {doc.id === 'achievement' && hasExemptClass && (
                                             <span className="text-xs bg-amber-100 text-amber-800 font-black px-3 py-1 rounded-full border border-amber-300 shadow-sm shrink-0 flex items-center gap-1">
-                                                <i className="fas fa-info-circle text-amber-600"></i> {hasHapcheonExempt ? '수업시간 부족 미실시' : hasMiwonExempt ? '가평군설악청소년문화의집 요청 미실시' : hasCheongyangExempt ? '청양청소년재단 요청 미실시' : '학교측 요청 미실시'}
+                                                <i className="fas fa-info-circle text-amber-600"></i> {(hasHapcheonExempt || hasJeonjuShinheungGrade2Exempt) ? '수업시간 부족 미실시' : hasMiwonExempt ? '가평군설악청소년문화의집 요청 미실시' : hasCheongyangExempt ? '청양청소년재단 요청 미실시' : '학교측 요청 미실시'}
                                             </span>
                                         )}
                                     </div>
@@ -2661,6 +2702,55 @@
                                             </div>
                                         );
                                     })()}
+                                    {hasJeonjuShinheungGrade2Exempt && (() => {
+                                        const exemptClassNames = jeonjuShinheungGrade2ExemptClasses.length > 0 
+                                            ? jeonjuShinheungGrade2ExemptClasses.map(c => c.name).join(', ') 
+                                            : '파이썬으로 제어하는 로보미 아바타-2학년';
+                                        return (
+                                            <div className="mb-8 p-7 bg-amber-50/95 border border-amber-200 rounded-2xl shadow-sm text-amber-950 leading-relaxed break-keep font-medium relative overflow-hidden group">
+                                                <div className="absolute -right-6 -bottom-6 opacity-[0.06] text-[130px] text-amber-700 pointer-events-none select-none">
+                                                    <i className="fas fa-file-signature"></i>
+                                                </div>
+                                                <div className="flex items-center gap-2 mb-3.5">
+                                                    <span className="bg-amber-600 text-white text-xs font-black px-2.5 py-1 rounded-md uppercase tracking-wider shadow-sm flex items-center gap-1">
+                                                        <i className="fas fa-clock text-[11px]"></i> 수업시간 부족
+                                                    </span>
+                                                    <h4 className="text-xl font-black text-amber-950">
+                                                        수업성취도 평가 미실시 안내 (전주신흥고등학교 2학년)
+                                                    </h4>
+                                                </div>
+                                                <p className="text-sm md:text-base text-amber-900 font-bold mb-4">
+                                                    이번 <strong className="text-amber-950">2학년</strong> 수업은 수업시간에 <strong className="text-amber-950 underline underline-offset-4 font-black">심화문제 진행으로 시간이 부족</strong>하여 <strong className="text-amber-950">파이썬으로 제어하는 로보미 아바타-2학년</strong> 수업성취도 평가를 진행하지 못하였으며, 이에 따라 수업성취도 보고서가 존재하지 않습니다.
+                                                </p>
+                                                <div className="space-y-3 text-[13.5px] bg-white/85 p-5 rounded-xl border border-amber-200/70 shadow-inner leading-relaxed">
+                                                    <div className="flex flex-col gap-2.5">
+                                                        <div className="flex items-center gap-2">
+                                                            <span className="font-black text-amber-950 min-w-[85px]">대상 학교 :</span>
+                                                            <span className="font-bold text-gray-800">전주신흥고등학교</span>
+                                                        </div>
+                                                        <div className="flex items-center gap-2">
+                                                            <span className="font-black text-amber-950 min-w-[85px]">대상 수업 :</span>
+                                                            <span className="font-black text-amber-800 bg-amber-100/90 px-2.5 py-1 rounded text-xs">
+                                                                {exemptClassNames}
+                                                            </span>
+                                                        </div>
+                                                        <div className="flex items-start gap-2">
+                                                            <span className="font-black text-amber-950 min-w-[85px] shrink-0">안내 사항 :</span>
+                                                            <span className="text-gray-800">
+                                                                이번 <strong>2학년</strong> 학생들은 수업시간 중 <strong>심화문제 진행으로 인하여 시간이 부족</strong>해 <strong>파이썬으로 제어하는 로보미 아바타-2학년</strong> 수업의 학생 수업성취도 평가를 부득이하게 진행하지 못하였습니다. 이에 따라 본 대시보드 및 외부 평가 시스템(roboeval 등)에 성취도 평가 데이터 및 결과 보고서가 일체 생성되지 않음을 알려드립니다. 선생님께서는 이용에 착오 없으시길 바랍니다.
+                                                            </span>
+                                                        </div>
+                                                        <div className="flex items-start gap-2 pt-2.5 border-t border-amber-100">
+                                                            <span className="font-black text-amber-950 min-w-[85px] shrink-0">기타 문서 :</span>
+                                                            <span className="text-gray-600 text-xs">
+                                                                수업운영 계획서, 차시별 수업보고서, 만족도 조사 보고서는 상단 <strong>[대시보드로 돌아가기]</strong> 버튼 클릭 후 각 메뉴에서 정상적으로 확인하실 수 있습니다.
+                                                            </span>
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        );
+                                    })()}
                                     {hasErrorClass && (
                                         <div className="mb-8 p-7 bg-red-50/95 border border-red-200 rounded-2xl shadow-sm text-red-900 leading-relaxed break-keep font-medium relative overflow-hidden group">
                                             <div className="absolute -right-6 -bottom-6 opacity-[0.04] text-[120px] text-red-700 pointer-events-none select-none">
@@ -2908,6 +2998,10 @@
                                             ) : hasGyeonghyeExempt ? (
                                                 <span className="text-amber-900 font-bold">
                                                     경혜여자중학교는 학교측 요청으로 수업성취도 평가를 진행하지 않아 등록된 성취도 보고서가 존재하지 않습니다.
+                                                </span>
+                                            ) : hasJeonjuShinheungGrade2Exempt ? (
+                                                <span className="text-amber-900 font-bold">
+                                                    전주신흥고등학교 2학년(파이썬으로 제어하는 로보미 아바타-2학년)은 수업시간에 심화문제 진행으로 시간이 부족하여 평가를 진행하지 못해 등록된 성취도 보고서가 존재하지 않습니다.
                                                 </span>
                                             ) : hasYeojuIoT ? (
                                                 <span className="text-indigo-900 font-bold">
