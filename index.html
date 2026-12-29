@@ -2757,6 +2757,24 @@
                                                                                normalizedActiveClassName.includes('로보미') &&
                                                                                normalizedActiveClassName.includes('아바타');
 
+                                        // 전주신흥고등학교 '파이썬으로 제어하는 로보미 아바타-1학년 / 2학년' 수업은 roboeval 접속 과목명에 맞춰 학년별 표기
+                                        const isJeonjuShinheungSchool = isSchoolMatch(user.school, '전주신흥고등학교') ||
+                                                                        isSchoolMatch(user.school, '전주신흥고') ||
+                                                                        (typeof user.school === 'string' && user.school.includes('전주신흥')) ||
+                                                                        (activeClass && (
+                                                                            isSchoolMatch(activeClass.school, '전주신흥고등학교') ||
+                                                                            isSchoolMatch(activeClass.school, '전주신흥고') ||
+                                                                            (typeof activeClass.school === 'string' && activeClass.school.includes('전주신흥'))
+                                                                        ));
+                                        const isJeonjuShinheungPythonRobomiAvatar = isJeonjuShinheungSchool &&
+                                                                                   normalizedActiveClassName.includes('파이썬') &&
+                                                                                   normalizedActiveClassName.includes('로보미') &&
+                                                                                   normalizedActiveClassName.includes('아바타');
+                                        const isJeonjuShinheungPythonRobomiGrade1 = isJeonjuShinheungPythonRobomiAvatar &&
+                                                                                    (normalizedActiveClassName.includes('1학년') || normalizedActiveClassName.endsWith('-1'));
+                                        const isJeonjuShinheungPythonRobomiGrade2 = isJeonjuShinheungPythonRobomiAvatar &&
+                                                                                    (normalizedActiveClassName.includes('2학년') || normalizedActiveClassName.endsWith('-2'));
+
                                         // 잼S 계열 수업은 roboeval 접속 과목명에 맞춰 '잼S'로 표시
                                         const isJemSSubject = activeClassName.includes('잼S') || 
                                                               activeClassName.includes('잼s') || 
@@ -2770,13 +2788,17 @@
                                             ? '로보미 아바타(고등 패턴 파이썬)'
                                             : isHanbitnuriPythonRobomiAvatar
                                                 ? '로보미 아바타(중등 파이썬)'
-                                                : isJemSSubject 
-                                                    ? '잼S'
-                                                    : (isSemiconductorSchool || 
-                                                       activeClassName.includes('로보미 아바타') || 
-                                                       activeClassName.includes('파이썬으로 제어하는 로보미 아바타'))
-                                                       ? '로보미 아바타'
-                                                       : activeClassName;
+                                                : isJeonjuShinheungPythonRobomiGrade1
+                                                    ? '로보미 아바타(고등 패턴 파이썬)-1학년'
+                                                    : isJeonjuShinheungPythonRobomiGrade2
+                                                        ? '로보미 아바타(고등 패턴 파이썬)-2학년'
+                                                        : isJemSSubject 
+                                                            ? '잼S'
+                                                            : (isSemiconductorSchool || 
+                                                               activeClassName.includes('로보미 아바타') || 
+                                                               activeClassName.includes('파이썬으로 제어하는 로보미 아바타'))
+                                                               ? '로보미 아바타'
+                                                               : activeClassName;
                                         return (
                                             <div className="mb-8 p-7 bg-purple-50/95 border border-purple-200 rounded-2xl shadow-sm text-purple-900 leading-relaxed break-keep font-medium relative overflow-hidden group">
                                                 <div className="absolute -right-6 -bottom-6 opacity-[0.04] text-[120px] text-purple-700 pointer-events-none select-none">
